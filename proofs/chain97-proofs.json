@@ -1,0 +1,173 @@
+{
+  "network": {
+    "name": "BNB Smart Chain Testnet",
+    "chainId": 97,
+    "rpcUrl": "https://bsc-testnet-rpc.publicnode.com",
+    "explorerBase": "https://testnet.bscscan.com",
+    "recordedAt": "2026-12-30T03:48:39.129Z"
+  },
+  "sponsors": {
+    "flapDirectLaunchPortal": "0x000042108465206185A077Edc3F3fd2b49060000",
+    "flapGuardian": "0x00004d58290854c5E9880F4b5B1993c6Ad8b0000",
+    "flapPortalVersion": "v1.3.0",
+    "flapQuoteTokenUsd": "0x190C989D5665a0e404B444b53CAE9AbCfb600157",
+    "flapV2Router": "0xc9D63ddCB9549578057EAB6A83a543DdFEE2b8c3",
+    "zamaProtocolId": 10001,
+    "zamaAcl": "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36",
+    "zamaCoprocessor": "0x24f6bBCd97E2FE90E43cb9C32B89A9828d8Ece08",
+    "zamaKmsVerifier": "0x1F7CAD0c05fDED5F988683AdfDB4F242b310cdcB",
+    "zamaInputVerifier": "0xDd378841F0125656b97818d9d371e1027Df4c424",
+    "zamaRelayerUrl": "https://relayer.testnet.zama.org",
+    "zamaCUsdcMock": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "zamaUsdcMock": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC"
+  },
+  "contracts": {
+    "cFlapUsd": "0x028d612efb573439f4105A28e52Cf9Ee6dCA0fD3",
+    "cFlapUsdDeployTx": "0x9fa446e0e9dd9d7ca2808c20093f8d08ce6ba80a2e791d45b2f1bc8367354f6b",
+    "cWbnb": "0x3a37e2841a7AeAB02216b9Bbc9b5a37986A94f67",
+    "cWbnbDeployTx": "0x4a75e392f5141317952a9243afbc1a17e7ba01a2098f558f6cb363f046612e9d",
+    "factory": "0x5A7d0213A72192FFcBE11DD553A8C51766D8bfaF",
+    "factoryDeployTx": "0xdcced2c51c9644f64e4dde89a2b77059ca8ec2dd7b4d99b7fa663eabe49cf031",
+    "factorySpecVersion": "pl-v1",
+    "beacon": "0xcc5310DC8c0C83da589b966D545483d30caC95A7",
+    "vaultImplementation": "0x13C6C6f2937fdb7cBb735d611c15c83F0eB9Dcc3",
+    "launchedToken": "0x6Fb670121B92Fd352C9FC07f324F1d361Fc57777",
+    "launchedVaultProxy": "0x0b3d055ABE33C202c187D49260107BBB6BEB9c98",
+    "taxProcessor": "0xf214AB447cE228FEC58b060251DD3689c089fA61",
+    "vaultDescription": "PariPassuVault (no protocol fee): FHE-encrypted revenue split across 3 contributors with KMS-verified insider cap <= 1200bps (frozen), remainder >= 8800bps to treasury 0xbc1a2ed3f85b4cb44813f317b21e3a2e68d0db37. Payouts wrap into ERC-7984 0x028d612efb573439f4105a28e52cf9ee6dca0fd3; recognized=244286665794981429092, shielded=244286665000000000000."
+  },
+  "actors": {
+    "creatorAndTreasury": "0xBC1a2ED3f85b4cB44813f317b21e3a2e68d0DB37",
+    "alice": {
+      "address": "0x1DAe7E56D29461fBD3D9642C74333Ae060d5733F",
+      "tier": 1,
+      "role": "Tier 1 Lead Market Maker"
+    },
+    "bob": {
+      "address": "0x2D0B33AcD74a589Ed40886a52F6952578fbF133A",
+      "tier": 1,
+      "role": "Tier 1 Co-Market Maker"
+    },
+    "carol": {
+      "address": "0x6212bdd7445fE36c03F6f34a6Effe714454fDCE4",
+      "tier": 1,
+      "role": "Tier 1 Market Maker (Undercut)"
+    }
+  },
+  "proofs": {
+    "proof1_capGateRevert": {
+      "agreementId": 1,
+      "publicCapBps": 1200,
+      "submittedTotalBpsLabel": "1250 bps (12.50%, encrypted [450, 450, 350])",
+      "createTx": "0x3497b9d500234f8fa532dd42ba9605007ec7ac646cf7f2edb073c2bd9a85f2fc",
+      "capPassHandle": "0xb526dc9ca46bf829fdffa76bcec4e5755b59cb472eff00000000000000610000",
+      "kmsDecryptedCapPass": false,
+      "decodedRevert": "InsiderCapExceeded(1, 1200)",
+      "revertedVerifyTx": "0x8860b2d42c65dfe4310807c6c02fe13a0dd025af5a8f70a780343f5be2f7b65c"
+    },
+    "proof2_capGatePassAndFlapLaunch": {
+      "agreementId": 2,
+      "publicCapBps": 1200,
+      "submittedTotalBpsLabel": "1150 bps (11.50%, encrypted [450, 450, 250])",
+      "createTx": "0xebb24a2dbbfdacb6a48c904caf9d54c7be8dad61631a7106ef284066f36c6090",
+      "capPassHandle": "0xafee7d160f6db36a3aa63604be99a55c5da423e3abff00000000000000610000",
+      "kmsDecryptedCapPass": true,
+      "contributorWeightHandles": {
+        "alice": "0xffdb7b4942454540ede7a566bba30e642d01cd4ffe0000000000000000610500",
+        "bob": "0x40190dc69ee23ba1296413759bf2bb894a9e2126560100000000000000610500",
+        "carol": "0x34b9c52246a7d65cc233dfb978437b4fd1a7113fec0200000000000000610500"
+      },
+      "aclCrossContributorWeightDenied": true,
+      "acceptTxs": {
+        "alice": "0x720813db85984109d1e63334b253f87ab46da90821219cece9c29c5e41c3e8a9",
+        "bob": "0x34f50a6fd5ef4f8ee46f48574feed9a2c189d4245743f51b97462cf3b1c0d0f4",
+        "carol": "0x608fda4ea9ebe6ac9a488dc1f972df7120bc94c7ce01ef7c04e91de13ae1da14"
+      },
+      "verifyCapPassTx": "0x192481faa6d5c04a105e67a5da61b1459998283c1dcae581d5fd55b233b26aa0",
+      "mintFlapUsdTx": "0xf3340c598dac8332f9ef5322e088a2748b8a32139db250c4e88f532dbcbcb2c8",
+      "flapLaunchTx": "0x866e6fef269a3ad782effff3aedc647f5cb12e7e1ddfafdd2d49f39f5b906d55",
+      "flapTokenAddress": "0x6Fb670121B92Fd352C9FC07f324F1d361Fc57777",
+      "pariPassuVaultAddress": "0x0b3d055ABE33C202c187D49260107BBB6BEB9c98"
+    },
+    "proof3_flapRevenueAndConfidentialClaims": {
+      "swapTxs": [
+        "0x9ee0d779fb4e18124ebc38f19cc58ef0b01680688f5d155b29acbd5e90ca9b8a",
+        "0x0eb952fff49fd1a957527b60532af123fad7f6ee719bd3895ae83f43651c4dc5",
+        "0xf0811517734c6b669ac54e8b825ee0a6cc029ffb9732ee888de7868c5143095d",
+        "0x8baf1da35729ebf8abf60e91ae8f256dfb3a3779f186d8ad8e95299825afccd1",
+        "0xfb7f59acd4db45af4708cdff9c67415f2dd6b615144f88b384c892ea7e4109b6",
+        "0xaad45b6733540021b2499f0b09f765e3e866893ff335a015768a17039ccadc13",
+        "0x359c1d20bfcaadd4b646e4b53df28d75c84c5d3e8ccccf0cd9f1349790954ce7",
+        "0x80930074492a46482600cd8511c8c0cb2fba13ffaf41b72ac0c969d0d0f94619",
+        "0x84dcd29521870e601c1d1e4137163ca19f084f331bd63052c8bde0f718104f2c",
+        "0xc907eb628b4dbd9738280e82c43cd7dd274c59fc52fa6568ac109d91df237515",
+        "0x5c19569bf11bb71b43ffab92a4987d18fdc5e884a059bab9c285b20bf8335b42",
+        "0x5f2cab6eccd31693eaaf82a9641755b98d45573a8f3e28f5d21eda61551db1ae",
+        "0x9ddb440e1ebccf585cb91ed00c99a29039b1ff41a834a238a7cb666f2dd7ff4d"
+      ],
+      "taxDispatchMode": "Auto-liquidated & auto-dispatched by Flap TaxProcessorV2 during V2 sell swaps + zero-value ERC-20 ping into PariPassuVault.receive()",
+      "totalQuoteReceivedWei": "244286665794981429092",
+      "totalQuoteReceivedFormatted": "244.286665794981429092",
+      "cumulativeShieldedUnits": "244286665",
+      "claimTxs": {
+        "alice": "0x4e458db255038c911535ce7c93c883fb6ef709c6fb929a3d0b7d7565f46658ed",
+        "bob": "0x60b796317c0fc04471251e326216d4f7fbcb2c7f338fd855779810ed1fd27723",
+        "carol": "0x1cdf8c4fda4b3ef766fd77bba0efea38442aab9aac54a88db456c079f7549668",
+        "treasury": "0x5438d9470643df1c173bdc5a8f168d7f666cbc0f504614cc5acd661014ee75dc"
+      },
+      "encryptedBalanceHandles": {
+        "alice": "0x39e9696df74cda26735bb69c74abf1437910f25ae5ff00000000000000610500",
+        "bob": "0x396a83fee820944b0a7482f3505f5de63b4f6264abff00000000000000610500",
+        "carol": "0x57f8dc7fc00b727b2f3131b6e593993f3c0b3c63f6ff00000000000000610500",
+        "treasury": "0xcfa5c365b8ee72aae283417104d475c5a3f537d5aeff00000000000000610500"
+      },
+      "privateUserDecryptedBalances6Dec": {
+        "alice": "10992899",
+        "bob": "10992899",
+        "carol": "6107166",
+        "treasury": "216193698"
+      },
+      "aclCrossContributorBalanceDenied": true
+    },
+    "proof4_confidentialMfnPariPassu": {
+      "computeEqualTermsTx": "0xe93d2a2fcc3148806d0173e3fe8da7e45fa28791baa54c3fd15ce45aa3a72b39",
+      "equalTermsHandles": {
+        "alice": "0x6704a9dffb10de7e19c3be56f97df6de13a568894cff00000000000000610000",
+        "bob": "0x2caed04f9ebd050c751c96325aeb902303ae87549fff00000000000000610000",
+        "carol": "0x3427d6a8bec069d7ee1acf5e5b7d709f6fb3a32943ff00000000000000610000"
+      },
+      "privateUserDecryptedEqualTerms": {
+        "alice": true,
+        "bob": true,
+        "carol": false
+      },
+      "aclCreatorDeniedCarolBit": true
+    }
+  },
+  "sourcify": {
+    "ConfidentialFlapUSD": {
+      "address": "0x028d612efb573439f4105A28e52Cf9Ee6dCA0fD3",
+      "match": "exact_match",
+      "creationMatch": "exact_match",
+      "runtimeMatch": "exact_match"
+    },
+    "ConfidentialWBNB": {
+      "address": "0x3a37e2841a7AeAB02216b9Bbc9b5a37986A94f67",
+      "match": "exact_match",
+      "creationMatch": "exact_match",
+      "runtimeMatch": "exact_match"
+    },
+    "PariPassuVaultFactory": {
+      "address": "0x5A7d0213A72192FFcBE11DD553A8C51766D8bfaF",
+      "match": "exact_match",
+      "creationMatch": "exact_match",
+      "runtimeMatch": "exact_match"
+    },
+    "PariPassuVault": {
+      "address": "0x13C6C6f2937fdb7cBb735d611c15c83F0eB9Dcc3",
+      "match": "exact_match",
+      "creationMatch": "exact_match",
+      "runtimeMatch": "exact_match"
+    }
+  }
+}
