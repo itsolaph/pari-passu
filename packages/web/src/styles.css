@@ -510,8 +510,12 @@ a:active {
 /* Monospace reserved strictly for hex hashes, ciphertext handles, and contract figures */
 .mono,
 .handle-cell {
-  font-family: var(--font-mono); /* deslop-ignore-next-line 34 */
+  font-family: var(--font-mono);
   font-size: 12px;
+}
+
+.cipher-table td.mono a {
+  white-space: nowrap;
 }
 
 .handle-cell {

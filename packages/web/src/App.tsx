@@ -59,6 +59,8 @@ declare global {
   interface Window {
     ethereum?: {
       request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+      on?: (event: string, listener: (...args: unknown[]) => void) => void;
+      removeListener?: (event: string, listener: (...args: unknown[]) => void) => void;
     };
   }
 }
@@ -72,7 +74,7 @@ export function App() {
   const [wAlice, setWAlice] = useState<number>(450);
   const [wBob, setWBob] = useState<number>(450);
   const [wCarol, setWCarol] = useState<number>(250);
-  const [simRevenueUsd, setSimRevenueUsd] = useState<number>(244.29);
+  const [simRevenueUsd, setSimRevenueUsd] = useState<number>(39.72);
 
   // MetaMask Chain 97 connection
   const [walletAddr, setWalletAddr] = useState<string | null>(null);
@@ -92,44 +94,69 @@ export function App() {
     vaultDescription: PROOFS.contracts.vaultDescription,
   });
 
-  useEffect(() => {
-    let cancelled = false;
-    async function loadLiveChain97() {
-      try {
-        const provider = new ethers.JsonRpcProvider(PROOFS.network.rpcUrl, PROOFS.network.chainId);
-        const factory = new ethers.Contract(PROOFS.contracts.factory, FACTORY_READ_ABI, provider);
-        const vault = new ethers.Contract(PROOFS.contracts.launchedVaultProxy, VAULT_READ_ABI, provider);
-        const [blk, spec, cap, frozen, revWei, shieldedUnits, eqDone, desc] = await Promise.all([
-          provider.getBlockNumber(),
-          factory.factorySpecVersion(),
-          vault.publicCapBps(),
-          vault.termsFrozen(),
-          vault.totalQuoteReceived(),
-          vault.cumulativeShieldedUnits(),
-          vault.equalTermsComputed(),
-          vault.description(),
-        ]);
-        if (cancelled) return;
-        setLive({
-          status: "live",
-          blockNumber: blk,
-          factorySpecVersion: String(spec),
-          publicCapBps: Number(cap),
-          termsFrozen: Boolean(frozen),
-          totalQuoteReceivedUsd: Number(ethers.formatEther(revWei)).toFixed(4),
-          cumulativeShieldedUsd: format6Dec(shieldedUnits.toString()),
-          equalTermsComputed: Boolean(eqDone),
-          vaultDescription: String(desc),
-        });
-      } catch {
-        if (!cancelled) {
-          setLive((prev) => ({ ...prev, status: "fallback" }));
-        }
+  async function refreshLiveChain97(isCancelled?: () => boolean) {
+    try {
+      const provider = new ethers.JsonRpcProvider(PROOFS.network.rpcUrl, PROOFS.network.chainId);
+      const factory = new ethers.Contract(PROOFS.contracts.factory, FACTORY_READ_ABI, provider);
+      const vault = new ethers.Contract(PROOFS.contracts.launchedVaultProxy, VAULT_READ_ABI, provider);
+      const [blk, spec, cap, frozen, revWei, shieldedUnits, eqDone, desc] = await Promise.all([
+        provider.getBlockNumber(),
+        factory.factorySpecVersion(),
+        vault.publicCapBps(),
+        vault.termsFrozen(),
+        vault.totalQuoteReceived(),
+        vault.cumulativeShieldedUnits(),
+        vault.equalTermsComputed(),
+        vault.description(),
+      ]);
+      if (isCancelled?.()) return;
+      setLive({
+        status: "live",
+        blockNumber: blk,
+        factorySpecVersion: String(spec),
+        publicCapBps: Number(cap),
+        termsFrozen: Boolean(frozen),
+        totalQuoteReceivedUsd: Number(ethers.formatEther(revWei)).toFixed(4),
+        cumulativeShieldedUsd: format6Dec(shieldedUnits.toString()),
+        equalTermsComputed: Boolean(eqDone),
+        vaultDescription: String(desc),
+      });
+    } catch {
+      if (!isCancelled?.()) {
+        setLive((prev) => ({ ...prev, status: "fallback" }));
       }
     }
-    loadLiveChain97();
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    refreshLiveChain97(() => cancelled);
     return () => {
       cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const eth = window.ethereum;
+    if (!eth?.on) return;
+    const handleAccountsChanged = (accs: unknown) => {
+      const list = Array.isArray(accs) ? (accs as string[]) : [];
+      setWalletAddr(list[0] ?? null);
+      if (!list[0]) setWalletMsg("Wallet disconnected.");
+    };
+    const handleChainChanged = (hexChainId: unknown) => {
+      const cid = typeof hexChainId === "string" ? hexChainId.toLowerCase() : "";
+      if (cid && cid !== "0x61") {
+        setWalletMsg(`Wallet switched to chain ${cid}. Switch back to BSC Testnet (0x61 / Chain 97) before transacting.`);
+      } else if (cid === "0x61") {
+        setWalletMsg("Wallet on BSC Testnet (Chain 97). Ready to call permissionless syncAndShield().");
+      }
+    };
+    eth.on("accountsChanged", handleAccountsChanged);
+    eth.on("chainChanged", handleChainChanged);
+    return () => {
+      eth.removeListener?.("accountsChanged", handleAccountsChanged);
+      eth.removeListener?.("chainChanged", handleChainChanged);
     };
   }, []);
 
@@ -213,19 +240,24 @@ export function App() {
           method: "wallet_switchEthereumChain",
           params: [{ chainId: "0x61" }],
         });
-      } catch {
-        await window.ethereum.request({
-          method: "wallet_addEthereumChain",
-          params: [
-            {
-              chainId: "0x61",
-              chainName: "BNB Smart Chain Testnet",
-              nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
-              rpcUrls: [PROOFS.network.rpcUrl],
-              blockExplorerUrls: [EXPLORER],
-            },
-          ],
-        });
+      } catch (switchErr: unknown) {
+        const code = (switchErr as { code?: number })?.code;
+        if (code === 4902) {
+          await window.ethereum.request({
+            method: "wallet_addEthereumChain",
+            params: [
+              {
+                chainId: "0x61",
+                chainName: "BNB Smart Chain Testnet",
+                nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: 18 },
+                rpcUrls: [PROOFS.network.rpcUrl],
+                blockExplorerUrls: [EXPLORER],
+              },
+            ],
+          });
+        } else {
+          throw switchErr;
+        }
       }
       setWalletAddr(accounts[0] ?? null);
       setWalletMsg("Connected to BSC Testnet (Chain 97). You can trigger live permissionless syncAndShield() on the vault.");
@@ -240,13 +272,19 @@ export function App() {
       return;
     }
     setSyncBusy(true);
-    setWalletMsg("Submitting permissionless syncAndShield() to PariPassuVault on Chain 97...");
+    setWalletMsg("Checking network and submitting permissionless syncAndShield() to PariPassuVault on Chain 97...");
     try {
       const browserProvider = new ethers.BrowserProvider(window.ethereum);
+      const net = await browserProvider.getNetwork();
+      if (net.chainId !== 97n) {
+        setWalletMsg(`Wrong network (chainId ${net.chainId.toString()}). Switch MetaMask to BSC Testnet (Chain 97) first.`);
+        return;
+      }
       const signer = await browserProvider.getSigner();
       const vault = new ethers.Contract(PROOFS.contracts.launchedVaultProxy, VAULT_READ_ABI, signer);
       const tx = await vault.syncAndShield();
       await tx.wait(1);
+      await refreshLiveChain97();
       setWalletMsg(`syncAndShield() mined on Chain 97: ${tx.hash}`);
     } catch (err) {
       setWalletMsg(err instanceof Error ? err.message : "Transaction reverted or rejected.");
@@ -258,7 +296,7 @@ export function App() {
   function triggerAclDenied(targetName: string, fieldName: string, handle: string) {
     const viewer = role === "public" ? "Public observer" : `${role[0].toUpperCase()}${role.slice(1)}`;
     setAclAlert(
-      `Zama ACL NotEntitledError: ${viewer} lacks onchain ACL permission to decrypt ${targetName}'s ${fieldName} (${shortHex(handle)}). Verified live on Chain 97 ACL ${shortHex(PROOFS.sponsors.zamaAcl)}.`
+      `Recorded Chain 97 ACL Verdict (Proof Replay): In live tests against Zama ACL ${shortHex(PROOFS.sponsors.zamaAcl)}, unauthorized userDecrypt by ${viewer} on ${targetName}'s ${fieldName} (${shortHex(handle)}) returned NotEntitledError. This view replays that recorded verdict locally without requesting an EIP-712 wallet signature.`
     );
   }
 
@@ -290,10 +328,10 @@ export function App() {
           </div>
         </div>
 
-        {/* Full-bleed two-row rhythmic cipher-bar graphic driven by live Chain 97 FHE handles */}
+        {/* Full-bleed two-row rhythmic cipher-bar graphic derived from recorded Chain 97 FHE handles */}
         <div
           className="cipher-stage"
-          aria-label="Live Zama FHEVM ciphertext handle spectrum on BSC Testnet Chain 97"
+          aria-label="Recorded Chain 97 ciphertext handle visualization"
         >
           <div className="cipher-row">
             {topCipherBars.map((w, idx) => (
@@ -344,7 +382,7 @@ export function App() {
               </div>
             </div>
             <div>
-              <div className="meta-cell-label">Flap Pool Revenue Recognized</div>
+              <div className="meta-cell-label">Recognized Vault Receipts</div>
               <div className="meta-cell-val">{live.totalQuoteReceivedUsd} USD</div>
             </div>
             <div>
@@ -380,10 +418,11 @@ export function App() {
         <section className="ivory-band" id="audit">
           <div className="wrap">
             <div className="section-header">
-              <h2 className="section-heading">Four Live Chain 97 Proofs</h2>
+              <h2 className="section-heading">Recorded Chain 97 Proofs &amp; Live Readback</h2>
               <p className="section-desc">
-                Switch perspective below to verify what stays opaque on BscScan versus what each
-                authorized wallet decrypts via Zama KMS EIP-712 permits.
+                Replay recorded Chain 97 proof transcripts below (testnet fixture plaintexts are
+                disclosed in proofs/chain97-proofs.json for audit verification; live RPC state is
+                queried separately at the bottom of this ledger).
               </p>
             </div>
 
@@ -584,7 +623,7 @@ export function App() {
                                 className="acl-btn"
                                 onClick={() => triggerAclDenied(c.name, "encrypted weight", c.weightHandle)}
                               >
-                                Encrypted &middot; Test ACL
+                                Encrypted &middot; Recorded ACL
                               </button>
                             )}
                           </td>
@@ -609,10 +648,11 @@ export function App() {
                   <h3 className="ledger-row-title">03 &middot; Flap Pool Tax to ERC-7984 Payouts</h3>
                 </div>
                 <p className="ledger-row-sub">
-                  Thirteen PancakeSwap V2 trades on PARIFIX/USD liquidate real 5% buy/sell taxes
-                  through Flap TaxProcessorV2 into PariPassuVault ({live.totalQuoteReceivedUsd} USD).
-                  Claiming auto-wraps quote revenue into ERC-7984 cFUSD and transfers encrypted
-                  shares — BscScan shows ciphertext handles only.
+                  Recorded PancakeSwap V2 trades on PARIFIX/USD liquidated 5% buy/sell taxes
+                  through Flap TaxProcessorV2 into PariPassuVault (total recognized vault receipts:
+                  {" "}{live.totalQuoteReceivedUsd} USD, including Flap tax dispatches plus any direct
+                  transfers). Claiming auto-wraps quote receipts into ERC-7984 cFUSD so BscScan
+                  shows ciphertext handles only.
                 </p>
                 <span className="verdict-tag verdict-tag--pass">
                   SHIELDED &middot; {live.cumulativeShieldedUsd} cFUSD
@@ -663,7 +703,7 @@ export function App() {
                                 className="acl-btn"
                                 onClick={() => triggerAclDenied(c.name, "ERC-7984 balance", c.balanceHandle)}
                               >
-                                Ciphertext &middot; Test ACL
+                                Ciphertext &middot; Recorded ACL
                               </button>
                             )}
                           </td>
@@ -682,7 +722,9 @@ export function App() {
                       <td className="handle-cell">
                         {shortHex(PROOFS.proofs.proof3_flapRevenueAndConfidentialClaims.encryptedBalanceHandles.treasury, 8, 6)}
                       </td>
-                      <td className="mono">Confidential remainder</td>
+                      <td className="mono">
+                        Fixture: {format6Dec(PROOFS.proofs.proof3_flapRevenueAndConfidentialClaims.privateUserDecryptedBalances6Dec.treasury)} cFUSD (opaque handle)
+                      </td>
                       <td className="mono">
                         <a
                           href={`${EXPLORER}/tx/${PROOFS.proofs.proof3_flapRevenueAndConfidentialClaims.claimTxs.treasury}`}
@@ -758,7 +800,7 @@ export function App() {
                                 className="acl-btn"
                                 onClick={() => triggerAclDenied(c.name, "equalTerms ebool", c.mfnHandle)}
                               >
-                                Private ebool &middot; Test ACL
+                                Private ebool &middot; Recorded ACL
                               </button>
                             )}
                           </td>
@@ -773,27 +815,27 @@ export function App() {
             {/* Live Chain 97 RPC Readback Strip */}
             <div className="rpc-strip" aria-live="polite">
               <div>
-                <div className="rpc-label">Live BSC Testnet Readback</div>
+                <div className="rpc-label">Live BSC Testnet RPC Readback</div>
                 <div className="rpc-val">
                   {live.status === "live"
                     ? `Block #${live.blockNumber?.toLocaleString("en-US")}`
                     : live.status === "loading"
                       ? "Querying Chain 97..."
-                      : "Verified Snapshot"}
+                      : `RPC unavailable · Snapshot ${PROOFS.network.recordedAt.slice(0, 10)}`}
                 </div>
               </div>
               <div>
-                <div className="rpc-label">Factory Spec / Beacon</div>
+                <div className="rpc-label">Factory Spec (Live) / Beacon (Doc)</div>
                 <div className="rpc-val">
                   {live.factorySpecVersion} &middot; Guardian-only
                 </div>
               </div>
               <div>
-                <div className="rpc-label">Flap Vault Revenue</div>
+                <div className="rpc-label">Recognized Vault Receipts (Live)</div>
                 <div className="rpc-val">{live.totalQuoteReceivedUsd} USD</div>
               </div>
               <div>
-                <div className="rpc-label">MFN State</div>
+                <div className="rpc-label">MFN Flag (Live)</div>
                 <div className="rpc-val">{live.equalTermsComputed ? "EqualTerms Ready" : "Pending"}</div>
               </div>
             </div>
@@ -804,10 +846,11 @@ export function App() {
         <section className="ledger-band" id="simulator">
           <div className="wrap">
             <div className="section-header">
-              <h2 className="section-heading">Cap Gate &amp; MFN Sandbox</h2>
+              <h2 className="section-heading">Plaintext Rules Simulator &amp; Live Wallet</h2>
               <p className="section-desc">
-                Test the exact Solidity FHEVM circuit interactively before signing on BSC Testnet.
-                Try exceeding 1,200 bps or padding Carol with 0 bps to trigger InsiderCapExceeded.
+                Local browser plaintext simulation mirroring PariPassuVaultFactory cap-gate and MFN
+                rules (no live FHEVM/KMS calls in the sliders). Exceed 1,200 bps or set any member to
+                0 bps to see when onchain verifyCapProof reverts InsiderCapExceeded.
               </p>
             </div>
 
@@ -939,7 +982,7 @@ export function App() {
               </div>
 
               <div className="sim-readout">
-                <div className="rpc-label">Homomorphic Cap Gate Circuit Output</div>
+                <div className="rpc-label">Plaintext Simulation of Cap Gate Rules</div>
                 <div
                   className={
                     simCapPass ? "sim-big-stat sim-big-stat--pass" : "sim-big-stat sim-big-stat--revert"
@@ -948,15 +991,15 @@ export function App() {
                   {simCapPass
                     ? `PASS · ${(simTotal / 100).toFixed(2)}% <= ${(capBps / 100).toFixed(2)}%`
                     : simHasZero
-                      ? "REVERT · ZeroWeightPadding"
-                      : `REVERT · ${(simTotal / 100).toFixed(2)}% > ${(capBps / 100).toFixed(2)}%`}
+                      ? "REVERT · InsiderCapExceeded (0-weight)"
+                      : `REVERT · InsiderCapExceeded (${(simTotal / 100).toFixed(2)}% > ${(capBps / 100).toFixed(2)}%)`}
                 </div>
                 <p className="section-desc">
                   {simCapPass
-                    ? `KMS signs capPass == true. Vault freezes terms permanently; Treasury receives ${(simTreasuryBps / 100).toFixed(2)}% confidentially.`
+                    ? `Onchain, KMS signs capPass == true; current PariPassuVault implementation freezes agreement weights (Beacon remains under Flap Guardian governance), and Treasury receives ${(simTreasuryBps / 100).toFixed(2)}% confidentially.`
                     : simHasZero
-                      ? "FHE.gt(weight, 0) fails: dummy zero-weight padding cannot bypass the minTierSize >= 3 privacy guard."
-                      : `verifyCapProof reverts InsiderCapExceeded; Flap DirectLaunchPortal blocks launchTaxTokenV2 before deploying a pool.`}
+                      ? "Onchain, FHE.gt(weight, 0) fails and verifyCapProof reverts InsiderCapExceeded: dummy 0-weight padding cannot bypass the minTierSize >= 3 guard."
+                      : `Onchain, verifyCapProof reverts InsiderCapExceeded; Flap DirectLaunchPortal blocks launchTaxTokenV2 before deploying a pool.`}
                 </p>
 
                 <div className="table-wrap" style={{ marginTop: 18 }}>
@@ -1025,8 +1068,11 @@ export function App() {
               <p className="section-desc">
                 Individual contributor share weights (euint64 bps), total contributor sum, individual
                 ERC-7984 claim payouts and balances, per-tier maximum weight (kept strictly internal
-                to the vault), and each contributor&apos;s equalTerms MFN boolean (ACL-scoped solely
-                to that contributor — neither the creator nor peers can decrypt it).
+                to the vault), and each contributor&apos;s equalTerms MFN boolean (onchain KMS ACL is
+                scoped solely to that contributor; peers cannot decrypt it, though the launch creator
+                who supplied the initial inputs knows those weights offline). Testnet fixture
+                plaintexts are published in proofs/chain97-proofs.json solely so judges can verify
+                arithmetic; production launches never publish plaintexts.
               </p>
             </div>
 
@@ -1038,8 +1084,10 @@ export function App() {
               <p className="section-desc">
                 Contributor wallet addresses, tier membership (minTierSize &ge; 3 enforced onchain),
                 the public insider cap ceiling (publicCapBps), the aggregate pass/fail KMS-signed
-                cap proof, vault freeze status, and total raw Flap Pool Launch quote revenue entering
-                the vault before ERC-7984 shielding.
+                cap proof, vault freeze status in the current implementation (Beacon upgrades belong
+                strictly to Flap Guardian), Flap feeConfigs split, and total recognized quote receipts
+                entering the vault (Flap tax dispatches plus any direct transfers) before ERC-7984
+                shielding.
               </p>
             </div>
 
@@ -1049,18 +1097,20 @@ export function App() {
                 <h3 className="ledger-row-title">Explicit Non-Claims &amp; Unwrap Warning</h3>
               </div>
               <p className="section-desc">
-                Onchain FHE cannot prevent off-chain side agreements or one insider splitting across
-                multiple wallets; the guarantee is strictly that declared onchain revenue shares are
-                capped at &le; publicCapBps (which holds even across split wallets). Unwrapping
-                ERC-7984 cFUSD or cWBNB back to plaintext ERC-20 reveals the unwrapped amount onchain.
-                The Chain 97 PARIFIX launch is a valueless testnet fixture token.
+                Onchain FHE cannot prevent off-chain side agreements, 1-bps dust sybil wallets, or one
+                insider splitting across multiple addresses; the guarantee is strictly that declared
+                onchain revenue shares are capped at &le; publicCapBps (which holds across split
+                wallets), and holders should also check public feeConfigs to confirm what share of
+                pool tax routes to the VAULT slot. Unwrapping ERC-7984 cFUSD or cWBNB back to
+                plaintext ERC-20 reveals the unwrapped amount onchain. The Chain 97 PARIFIX launch is
+                a valueless testnet fixture token.
               </p>
             </div>
 
             <div className="ledger-row">
               <div className="ledger-title-group">
                 <span className="square-bullet" aria-hidden="true" />
-                <h3 className="ledger-row-title">Deployed Chain 97 Registry &amp; Sourcify</h3>
+                <h3 className="ledger-row-title">Recorded Chain 97 Registry &amp; Sourcify</h3>
               </div>
               <div className="table-wrap">
                 <table className="cipher-table">
@@ -1097,7 +1147,7 @@ export function App() {
                                 rel="noreferrer"
                                 className="decrypted-val"
                               >
-                                Sourcify: {sMatch}
+                                Recorded Sourcify: {sMatch} ({PROOFS.network.recordedAt.slice(0, 10)})
                               </a>
                             ) : (
                               "Live Portal Instance"

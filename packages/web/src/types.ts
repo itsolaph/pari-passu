@@ -79,7 +79,8 @@ export interface Chain97Proofs {
     };
     proof3_flapRevenueAndConfidentialClaims: {
       swapTxs: string[];
-      taxDispatchMode: string;
+      taxDispatchTx?: string;
+      taxDispatchMode?: string;
       totalQuoteReceivedWei: string;
       totalQuoteReceivedFormatted: string;
       cumulativeShieldedUnits: string;
@@ -101,7 +102,7 @@ export interface Chain97Proofs {
         carol: string;
         treasury: string;
       };
-      aclCrossContributorBalanceDenied: boolean;
+      aclCrossContributorBalanceDenied?: boolean;
     };
     proof4_confidentialMfnPariPassu: {
       computeEqualTermsTx: string;
