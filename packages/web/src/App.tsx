@@ -296,7 +296,7 @@ export function App() {
   function triggerAclDenied(targetName: string, fieldName: string, handle: string) {
     const viewer = role === "public" ? "Public observer" : `${role[0].toUpperCase()}${role.slice(1)}`;
     setAclAlert(
-      `Recorded Chain 97 ACL Verdict (Proof Replay): In live tests against Zama ACL ${shortHex(PROOFS.sponsors.zamaAcl)}, unauthorized userDecrypt by ${viewer} on ${targetName}'s ${fieldName} (${shortHex(handle)}) returned NotEntitledError. This view replays that recorded verdict locally without requesting an EIP-712 wallet signature.`
+      `ACL Isolation Policy (Local Replay): ${viewer} is not granted Zama ACL on ${targetName}'s ${fieldName} (${shortHex(handle)}). On Chain 97 ACL ${shortHex(PROOFS.sponsors.zamaAcl)}, three unauthorized pairs were directly live-tested and returned NotEntitledError (Carol -> Alice weight, Bob -> Alice cFUSD balance, Creator -> Carol equalTerms); this UI replays that onchain ACL policy locally without requesting an EIP-712 signature.`
     );
   }
 
@@ -1098,12 +1098,12 @@ export function App() {
               </div>
               <p className="section-desc">
                 Onchain FHE cannot prevent off-chain side agreements, 1-bps dust sybil wallets, or one
-                insider splitting across multiple addresses; the guarantee is strictly that declared
-                onchain revenue shares are capped at &le; publicCapBps (which holds across split
-                wallets), and holders should also check public feeConfigs to confirm what share of
-                pool tax routes to the VAULT slot. Unwrapping ERC-7984 cFUSD or cWBNB back to
-                plaintext ERC-20 reveals the unwrapped amount onchain. The Chain 97 PARIFIX launch is
-                a valueless testnet fixture token.
+                insider splitting across multiple addresses; the guarantee is strictly that aggregate
+                contributor weights are capped at &le; publicCapBps (the remaining 10,000 &minus; sum
+                bps belongs to treasury; this holds across split wallets), and holders should also check
+                public feeConfigs to confirm what share of pool tax routes to the VAULT slot. Unwrapping
+                ERC-7984 cFUSD or cWBNB back to plaintext ERC-20 reveals the unwrapped amount onchain.
+                The Chain 97 PARIFIX launch is a valueless testnet fixture token.
               </p>
             </div>
 
