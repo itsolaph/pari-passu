@@ -616,5 +616,45 @@ describe("Pari Passu — Confidential Flap Pool Launch Vault & Zama FHEVM", func
         factory.connect(hub).newVault(tokenAddr, creator.address, 0, badDistParams)
       ).to.be.revertedWithCustomError(factory, "UnexpectedDistributionTarget");
     });
+
+    it("caps shielding safely instead of bricking claim() / claimTreasury() if FlapUSD is permissionlessly over-minted to the vault", async function () {
+      const { agreementId, summary } = await createEncryptedAgreement({
+        publicCapBps: 1200,
+        weights: [450n, 450n, 250n],
+      });
+      await factory.connect(alice).acceptTerms(agreementId);
+      await factory.connect(bob).acceptTerms(agreementId);
+      await factory.connect(carol).acceptTerms(agreementId);
+      const pubDec = await fhevm.publicDecrypt([summary.capPassHandle]);
+      await factory.verifyCapProof(agreementId, true, pubDec.decryptionProof);
+
+      const launchParams = buildLaunchParams({
+        factoryAddr: await factory.getAddress(),
+        quoteToken: await flapUsd.getAddress(),
+        agreementId,
+      });
+      const tokenAddr = ethers.Wallet.createRandom().address;
+      await factory.connect(hub).newVault(tokenAddr, creator.address, 0, launchParams);
+      const updated = await factory.getAgreementSummary(agreementId);
+      const vault = await ethers.getContractAt("PariPassuVault", updated.vault);
+
+      // Legitimate revenue arrives first
+      await flapUsd.mint(updated.vault, ethers.parseEther("100"));
+      await vault.syncAndShield();
+      expect(await vault.cumulativeShieldedUnits()).to.equal(100_000_000n);
+
+      // Attacker spams permissionless FlapUSD mint far above type(uint64).max / 10_000 * 1e12 (~1.84467e27 wei)
+      await flapUsd.mint(updated.vault, ethers.parseEther("3000000000"));
+
+      // Claims MUST STILL SUCCEED (shielding caps cleanly at maxCumulative without reverting)
+      await vault.connect(alice).claim();
+      await vault.connect(treasury).claimTreasury();
+      const maxCap = (2n ** 64n - 1n) / 10_000n;
+      expect(await vault.cumulativeShieldedUnits()).to.equal(maxCap);
+
+      // Subsequent syncAndShield returns cleanly with 0 without reverting
+      await vault.syncAndShield();
+      expect(await vault.cumulativeShieldedUnits()).to.equal(maxCap);
+    });
   });
 });

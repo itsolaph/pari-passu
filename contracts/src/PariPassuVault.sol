@@ -83,6 +83,7 @@ contract PariPassuVault is DirectLaunchVaultBase, ZamaBscConfig, Initializable {
     mapping(address => ebool) private _equalTermsHandle;
 
     uint256 private _reentrancyLock;
+    uint256[50] private __gap;
 
     // ─────────────────────────────────────────────────────────────────────────
     // Events & Errors
@@ -295,11 +296,14 @@ contract PariPassuVault is DirectLaunchVaultBase, ZamaBscConfig, Initializable {
         if (units == 0) return 0;
 
         uint256 maxCumulative = uint256(type(uint64).max) / uint256(TOTAL_BPS);
-        if (uint256(cumulativeShieldedUnits) + units > maxCumulative) revert ShieldCapacityExceeded();
+        if (uint256(cumulativeShieldedUnits) >= maxCumulative) return 0;
+        uint256 remaining = maxCumulative - uint256(cumulativeShieldedUnits);
+        if (units > remaining) units = remaining;
 
         uint256 exactUnderlying = units * wrapperRate;
         totalQuoteShielded += exactUnderlying;
         cumulativeShieldedUnits += uint64(units);
+        accountedQuote -= exactUnderlying;
 
         if (_isNative()) {
             IWBNB(weth).deposit{value: exactUnderlying}();
@@ -309,7 +313,6 @@ contract PariPassuVault is DirectLaunchVaultBase, ZamaBscConfig, Initializable {
         }
 
         IERC7984ERC20Wrapper(confidentialToken).wrap(address(this), exactUnderlying);
-        accountedQuote -= exactUnderlying;
 
         newlyShieldedUnits = uint64(units);
         emit RevenueShielded(exactUnderlying, newlyShieldedUnits, cumulativeShieldedUnits);
@@ -449,9 +452,10 @@ contract PariPassuVault is DirectLaunchVaultBase, ZamaBscConfig, Initializable {
         schema.methods[0].outputs[0] = FieldDescriptor("capBps", "uint16", "Insider cap in bps", 0);
 
         schema.methods[1].name = "totalQuoteReceived";
-        schema.methods[1].description = "Total quote revenue recognized by this vault from Flap pool taxes.";
+        schema.methods[1].description =
+            "Total recognized quote receipts (Flap tax dispatch plus any direct transfers) in raw quote-token units (18 decimals for Flap USD/BNB; check quoteToken.decimals() for 6-decimal quote tokens).";
         schema.methods[1].outputs = new FieldDescriptor[](1);
-        schema.methods[1].outputs[0] = FieldDescriptor("amount", "uint256", "Recognized quote amount", 18);
+        schema.methods[1].outputs[0] = FieldDescriptor("amount", "uint256", "Recognized quote receipts", 18);
 
         schema.methods[2].name = "syncAndShield";
         schema.methods[2].description = "Recognize new Flap tax revenue and wrap it into ERC-7984 confidential units.";

@@ -23,7 +23,7 @@ const FLAP_USD_97 = "0x190C989D5665a0e404B444b53CAE9AbCfb600157";
 const ZAMA_USDC_MOCK_97 = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC";
 const ZAMA_CUSDC_MOCK_97 = "0xbD875FBC6048461f703691793049Da082CeF9e78";
 
-const TX_OPTS = { gasPrice: 1_000_000_000n, type: 0 };
+const TX_OPTS = { gasPrice: 200_000_000n, type: 0 };
 
 const ERC20_ABI = [
   "function mint(address to, uint256 amount) external",
@@ -99,28 +99,29 @@ async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function decryptPublicWithRetry(sdk, handle, label, maxAttempts = 8) {
+async function decryptPublicWithRetry(sdk, handle, label, maxAttempts = 15) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const res = await sdk.decryption.decryptPublicValues([handle]);
-      console.log(`  [${label}] publicDecrypt succeeded on attempt ${attempt}:`, res.clearValues[0]?.value);
-      return res;
+      const val = res.clearValues[handle] ?? Object.values(res.clearValues)[0];
+      console.log(`  [${label}] publicDecrypt succeeded on attempt ${attempt}:`, val);
+      return { value: val, decryptionProof: res.decryptionProof, abiEncodedClearValues: res.abiEncodedClearValues };
     } catch (err) {
-      console.log(`  [${label}] publicDecrypt attempt ${attempt}/${maxAttempts} waiting (${err.message?.slice(0, 100)})...`);
+      console.log(`  [${label}] publicDecrypt attempt ${attempt}/${maxAttempts} waiting (${err.message?.slice(0, 120)})...`);
       if (attempt === maxAttempts) throw err;
       await sleep(6000);
     }
   }
 }
 
-async function decryptUserWithRetry(sdk, handle, contractAddress, label, maxAttempts = 8) {
+async function decryptUserWithRetry(sdk, handle, contractAddress, label, maxAttempts = 15) {
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const res = await sdk.decryption.decryptValues([{ encryptedValue: handle, contractAddress }]);
       console.log(`  [${label}] userDecrypt succeeded on attempt ${attempt}:`, res[handle]);
       return res[handle];
     } catch (err) {
-      console.log(`  [${label}] userDecrypt attempt ${attempt}/${maxAttempts} waiting (${err.message?.slice(0, 100)})...`);
+      console.log(`  [${label}] userDecrypt attempt ${attempt}/${maxAttempts} waiting (${err.message?.slice(0, 120)})...`);
       if (attempt === maxAttempts) throw err;
       await sleep(6000);
     }
@@ -156,33 +157,60 @@ async function main() {
   const factoryArt = loadArtifact("PariPassuVaultFactory.sol", "PariPassuVaultFactory");
   const vaultArt = loadArtifact("PariPassuVault.sol", "PariPassuVault");
 
-  const cFlapUsdFactory = new ethers.ContractFactory(cFlapUsdArt.abi, cFlapUsdArt.bytecode, deployer);
-  const cFlapUsd = await cFlapUsdFactory.deploy(FLAP_USD_97, TX_OPTS);
-  const cFlapUsdDeployTx = await cFlapUsd.deploymentTransaction().wait(1);
-  const cFlapUsdAddr = await cFlapUsd.getAddress();
-  console.log("ConfidentialFlapUSD (cFUSD):", cFlapUsdAddr, "tx:", cFlapUsdDeployTx.hash);
+  let cFlapUsdAddr = process.env.REUSE_CFUSD || "";
+  let cFlapUsdDeployTxHash = process.env.REUSE_CFUSD_TX || "";
+  let cFlapUsd;
+  if (cFlapUsdAddr) {
+    cFlapUsd = new ethers.Contract(cFlapUsdAddr, cFlapUsdArt.abi, deployer);
+    console.log("ConfidentialFlapUSD (cFUSD) [REUSED]:", cFlapUsdAddr);
+  } else {
+    const cFlapUsdFactory = new ethers.ContractFactory(cFlapUsdArt.abi, cFlapUsdArt.bytecode, deployer);
+    cFlapUsd = await cFlapUsdFactory.deploy(FLAP_USD_97, TX_OPTS);
+    const cFlapUsdDeployTx = await cFlapUsd.deploymentTransaction().wait(1);
+    cFlapUsdAddr = await cFlapUsd.getAddress();
+    cFlapUsdDeployTxHash = cFlapUsdDeployTx.hash;
+    console.log("ConfidentialFlapUSD (cFUSD):", cFlapUsdAddr, "tx:", cFlapUsdDeployTxHash);
+  }
 
-  const cWbnbFactory = new ethers.ContractFactory(cWbnbArt.abi, cWbnbArt.bytecode, deployer);
-  const cWbnb = await cWbnbFactory.deploy(WBNB_97, TX_OPTS);
-  const cWbnbDeployTx = await cWbnb.deploymentTransaction().wait(1);
-  const cWbnbAddr = await cWbnb.getAddress();
-  console.log("ConfidentialWBNB (cWBNB):   ", cWbnbAddr, "tx:", cWbnbDeployTx.hash);
+  let cWbnbAddr = process.env.REUSE_CWBNB || "";
+  let cWbnbDeployTxHash = process.env.REUSE_CWBNB_TX || "";
+  let cWbnb;
+  if (cWbnbAddr) {
+    cWbnb = new ethers.Contract(cWbnbAddr, cWbnbArt.abi, deployer);
+    console.log("ConfidentialWBNB (cWBNB) [REUSED]:   ", cWbnbAddr);
+  } else {
+    const cWbnbFactory = new ethers.ContractFactory(cWbnbArt.abi, cWbnbArt.bytecode, deployer);
+    cWbnb = await cWbnbFactory.deploy(WBNB_97, TX_OPTS);
+    const cWbnbDeployTx = await cWbnb.deploymentTransaction().wait(1);
+    cWbnbAddr = await cWbnb.getAddress();
+    cWbnbDeployTxHash = cWbnbDeployTx.hash;
+    console.log("ConfidentialWBNB (cWBNB):   ", cWbnbAddr, "tx:", cWbnbDeployTxHash);
+  }
 
-  const ppFactoryCtr = new ethers.ContractFactory(factoryArt.abi, factoryArt.bytecode, deployer);
-  const factory = await ppFactoryCtr.deploy(
-    WBNB_97,
-    cWbnbAddr,
-    FLAP_USD_97,
-    cFlapUsdAddr,
-    ZAMA_USDC_MOCK_97,
-    ZAMA_CUSDC_MOCK_97,
-    TX_OPTS
-  );
-  const factoryDeployTx = await factory.deploymentTransaction().wait(1);
-  const factoryAddr = await factory.getAddress();
+  let factoryAddr = process.env.REUSE_FACTORY || "";
+  let factoryDeployTxHash = process.env.REUSE_FACTORY_TX || "";
+  let factory;
+  if (factoryAddr) {
+    factory = new ethers.Contract(factoryAddr, factoryArt.abi, deployer);
+    console.log("PariPassuVaultFactory [REUSED]:", factoryAddr);
+  } else {
+    const ppFactoryCtr = new ethers.ContractFactory(factoryArt.abi, factoryArt.bytecode, deployer);
+    factory = await ppFactoryCtr.deploy(
+      WBNB_97,
+      cWbnbAddr,
+      FLAP_USD_97,
+      cFlapUsdAddr,
+      ZAMA_USDC_MOCK_97,
+      ZAMA_CUSDC_MOCK_97,
+      TX_OPTS
+    );
+    const factoryDeployTx = await factory.deploymentTransaction().wait(1);
+    factoryAddr = await factory.getAddress();
+    factoryDeployTxHash = factoryDeployTx.hash;
+    console.log("PariPassuVaultFactory:      ", factoryAddr, "tx:", factoryDeployTxHash);
+  }
   const beaconAddr = await factory.beacon();
   const vaultImplAddr = await factory.beaconImplementation();
-  console.log("PariPassuVaultFactory:      ", factoryAddr, "tx:", factoryDeployTx.hash);
   console.log("UpgradeableBeacon:          ", beaconAddr);
   console.log("PariPassuVault Impl:        ", vaultImplAddr);
 
@@ -213,13 +241,13 @@ async function main() {
   console.log("Agreement #1 capPassHandle:", ag1Summary.capPassHandle);
   await sleep(6000);
   const pubDec1 = await decryptPublicWithRetry(sdkDeployer, ag1Summary.capPassHandle, "Agreement#1 capPass");
-  const clearCapPass1 = Boolean(pubDec1.clearValues[0].value);
+  const clearCapPass1 = Boolean(pubDec1.value);
   if (clearCapPass1 !== false) throw new Error(`Expected capPass #1 == false, got ${clearCapPass1}`);
 
   // Confirm staticCall decodes InsiderCapExceeded(1, 1200)
   let decodedRevertName = "UNKNOWN";
   try {
-    await factory.verifyCapProof.staticCall(1n, false, pubDec1.checkSignaturesArgs.decryptionProof);
+    await factory.verifyCapProof.staticCall(1n, false, pubDec1.decryptionProof);
     throw new Error("Expected verifyCapProof to revert!");
   } catch (e) {
     const errData = e.data || e.info?.error?.data;
@@ -230,7 +258,7 @@ async function main() {
     console.log("  [Proof #1 staticCall revert decoded]:", decodedRevertName);
   }
   // Broadcast an actual on-chain tx with explicit gasLimit so BscScan records the reverted tx hash!
-  const revertTx = await factory.verifyCapProof(1n, false, pubDec1.checkSignaturesArgs.decryptionProof, {
+  const revertTx = await factory.verifyCapProof(1n, false, pubDec1.decryptionProof, {
     ...TX_OPTS,
     gasLimit: 500_000n,
   });
@@ -296,11 +324,11 @@ async function main() {
   const accCarol = await waitTx(factory.connect(carol).acceptTerms(2n, TX_OPTS), "Carol acceptTerms");
 
   const pubDec2 = await decryptPublicWithRetry(sdkDeployer, ag2Summary.capPassHandle, "Agreement#2 capPass");
-  const clearCapPass2 = Boolean(pubDec2.clearValues[0].value);
+  const clearCapPass2 = Boolean(pubDec2.value);
   if (clearCapPass2 !== true) throw new Error(`Expected capPass #2 == true, got ${clearCapPass2}`);
 
   const verifyPassReceipt = await waitTx(
-    factory.verifyCapProof(2n, true, pubDec2.checkSignaturesArgs.decryptionProof, { ...TX_OPTS, gasLimit: 1_000_000n }),
+    factory.verifyCapProof(2n, true, pubDec2.decryptionProof, { ...TX_OPTS, gasLimit: 1_000_000n }),
     "verifyCapProof#2 PASS"
   );
 
@@ -400,8 +428,11 @@ async function main() {
   for (let round = 1; round <= 6; round++) {
     const mBal = await taxProcessor.marketQuoteBalance();
     const fBal = await taxProcessor.feeQuoteBalance();
-    console.log(`  TaxProcessor balances before round ${round}: market=${ethers.formatEther(mBal)} fee=${ethers.formatEther(fBal)}`);
-    if (mBal > 0n) break;
+    const vBal = await vault.totalQuoteReceived();
+    console.log(
+      `  TaxProcessor balances before round ${round}: market=${ethers.formatEther(mBal)} fee=${ethers.formatEther(fBal)} vaultReceived=${ethers.formatEther(vBal)}`
+    );
+    if (mBal > 0n || vBal > 0n) break;
 
     const tokBal = await taxToken.balanceOf(deployer.address);
     const sellAmt = (tokBal * 40n) / 100n;
@@ -420,7 +451,8 @@ async function main() {
     swapTxs.push(sTx.hash);
 
     const mBalAfter = await taxProcessor.marketQuoteBalance();
-    if (mBalAfter > 0n) break;
+    const vBalAfter = await vault.totalQuoteReceived();
+    if (mBalAfter > 0n || vBalAfter > 0n) break;
 
     const bTx = await waitTx(
       router.swapExactTokensForTokensSupportingFeeOnTransferTokens(
@@ -437,13 +469,16 @@ async function main() {
   }
 
   const mktBeforeDispatch = await taxProcessor.marketQuoteBalance();
-  console.log("TaxProcessor marketQuoteBalance ready for dispatch:", ethers.formatEther(mktBeforeDispatch), "USD");
-  if (mktBeforeDispatch === 0n) throw new Error("Tax did not liquidate into TaxProcessor!");
-
-  const dispatchReceipt = await waitTx(
-    taxProcessor.dispatch({ ...TX_OPTS, gasLimit: 1_500_000n }),
-    "TaxProcessor.dispatch() -> PariPassuVault"
-  );
+  let dispatchReceipt = null;
+  if (mktBeforeDispatch > 0n) {
+    console.log("TaxProcessor marketQuoteBalance ready for dispatch:", ethers.formatEther(mktBeforeDispatch), "USD");
+    dispatchReceipt = await waitTx(
+      taxProcessor.dispatch({ ...TX_OPTS, gasLimit: 1_500_000n }),
+      "TaxProcessor.dispatch() -> PariPassuVault"
+    );
+  } else {
+    console.log("TaxProcessorV2 already auto-dispatched liquidated taxes directly into PariPassuVault.");
+  }
   const totalQuoteReceived = await vault.totalQuoteReceived();
   console.log("PariPassuVault totalQuoteReceived (from Flap TaxProcessor ping!):", ethers.formatEther(totalQuoteReceived), "USD");
   if (totalQuoteReceived === 0n) throw new Error("Vault did not recognize Flap revenue!");
@@ -542,11 +577,11 @@ async function main() {
     },
     contracts: {
       cFlapUsd: cFlapUsdAddr,
-      cFlapUsdDeployTx: cFlapUsdDeployTx.hash,
+      cFlapUsdDeployTx: cFlapUsdDeployTxHash,
       cWbnb: cWbnbAddr,
-      cWbnbDeployTx: cWbnbDeployTx.hash,
+      cWbnbDeployTx: cWbnbDeployTxHash,
       factory: factoryAddr,
-      factoryDeployTx: factoryDeployTx.hash,
+      factoryDeployTx: factoryDeployTxHash,
       factorySpecVersion,
       beacon: beaconAddr,
       vaultImplementation: vaultImplAddr,
@@ -598,7 +633,9 @@ async function main() {
       },
       proof3_flapRevenueAndConfidentialClaims: {
         swapTxs,
-        taxDispatchTx: dispatchReceipt.hash,
+        taxDispatchTx: dispatchReceipt
+          ? dispatchReceipt.hash
+          : "auto-dispatched by Flap TaxProcessorV2 during V2 sell swap (zero-value ping recognized directly in PariPassuVault.receive())",
         totalQuoteReceivedWei: totalQuoteReceived.toString(),
         totalQuoteReceivedFormatted: ethers.formatEther(totalQuoteReceived),
         cumulativeShieldedUnits: cumulativeUnits.toString(),
